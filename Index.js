@@ -2,19 +2,26 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = requi
 const { Boom } = require('@hapi/boom');
 const qrcode = require('qrcode-terminal');
 const pino = require('pino');
+const fs = require('fs');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const groupCache = new Map();
 const alreadyReacted = new Set();
 let botEnabled = true;
 let lastReadTime = 0;
 let isRateLimited = false;
+
+// --- BROADCAST LIST (saved file me) ---
+let broadcastGroups = [];
+try { if (fs.existsSync('bcast.json')) broadcastGroups = JSON.parse(fs.readFileSync('bcast.json')); } catch(e) {}
+function saveBcast(){ fs.writeFileSync('bcast.json', JSON.stringify(broadcastGroups)); }
+
 async function getGroupInfo(sock, jid) {
     const cached = groupCache.get(jid);
     if (cached && Date.now() - cached.time < 10 * 60 * 1000) return cached;
     const meta = await sock.groupMetadata(jid);
     const admins = new Set(meta.participants.filter(p => p.admin === 'admin' || p.admin === 'superadmin').map(p => p.id));
     meta.participants.forEach(p => { if (p.lid) admins.add(p.lid); if (p.jid) admins.add(p.jid); });
-    const info = { admins, memberCount: meta.participants.length, time: Date.now() };
+    const info = { admins, memberCount: meta.participants.length, time: Date.now(), name: meta.subject };
     groupCache.set(jid, info);
     return info;
 }
@@ -40,17 +47,62 @@ async function startBot() {
         const msg = messages[0];
         if (!msg?.message || msg.key.fromMe) return;
         const remoteJid = msg.key.remoteJid;
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
+        if (!text) return;
+        const cmd = text.trim().toLowerCase();
+        const sender = msg.key.participant || msg.key.participantAlt || remoteJid;
+
+        // ===== PERSONAL SE BROADCAST (HIDE WALA) =====
+        if (remoteJid.endsWith('@s.whatsapp.net')) {
+            if (cmd === '.bcastlist') {
+                let reply = `📋 Selected Groups: ${broadcastGroups.length}\n`;
+                for (let i=0;i<broadcastGroups.length;i++) {
+                    try { const g = await getGroupInfo(sock, broadcastGroups[i]); reply += `${i+1}. ${g.name}\n`; } catch(e){ reply += `${i+1}. ${broadcastGroups[i]}\n`; }
+                }
+                await sock.sendMessage(remoteJid, { text: reply });
+                return;
+            }
+            if (cmd.startsWith('.broadcast ')) {
+                const bmsg = text.trim().slice(11).trim();
+                if (!bmsg) { await sock.sendMessage(remoteJid, { text: 'Likho: .broadcast tumhara message' }); return; }
+                if (broadcastGroups.length === 0) { await sock.sendMessage(remoteJid, { text: 'Koi group selected nahi hai. Pehle group me ja ke .addbcast likho.' }); return; }
+                await sock.sendMessage(remoteJid, { text: `🚀 Broadcast start: ${broadcastGroups.length} groups ko bheja ja raha hai...` });
+                for (const gid of broadcastGroups) {
+                    try {
+                        await sock.sendMessage(gid, { text: bmsg });
+                        console.log(`✅ Bcast sent to ${gid}`);
+                        await delay(2000); // ban se bachne ke liye gap
+                    } catch(e){ console.log(`❌ Fail ${gid}: ${e.message}`); }
+                }
+                await sock.sendMessage(remoteJid, { text: `✅ Done! ${broadcastGroups.length} groups me bhej diya.` });
+                return;
+            }
+            return;
+        }
+
+        // ===== GROUP WALA HISSA =====
         if (!remoteJid?.endsWith('@g.us')) return;
         if (alreadyReacted.has(msg.key.id)) return;
         try {
-            const sender = msg.key.participant || msg.key.participantAlt || remoteJid;
             const groupInfo = await getGroupInfo(sock, remoteJid);
-            const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
-            if (!text) return;
-            const cmd = text.trim().toLowerCase();
             if (cmd === '.status') { await sock.sendMessage(remoteJid, { text: botEnabled ? `✅ Bot *ON* hai\nMembers: ${groupInfo.memberCount}` : '❌ Bot *OFF* hai' }); return; }
             if (cmd === '.off') { if (!groupInfo.admins.has(sender)) return; botEnabled = false; await sock.sendMessage(remoteJid, { text: '❌ Bot OFF hai' }); return; }
             if (cmd === '.on') { if (!groupInfo.admins.has(sender)) return; botEnabled = true; await sock.sendMessage(remoteJid, { text: '✅ Bot ON hai' }); return; }
+
+            // Add / Remove broadcast group (admin only, hide - group me koi extra msg nahi)
+            if (cmd === '.addbcast') {
+                if (!groupInfo.admins.has(sender)) return;
+                if (!broadcastGroups.includes(remoteJid)) { broadcastGroups.push(remoteJid); saveBcast(); }
+                await sock.sendMessage(remoteJid, { text: '✅ Ye group broadcast list me add ho gaya.' });
+                return;
+            }
+            if (cmd === '.delbcast') {
+                if (!groupInfo.admins.has(sender)) return;
+                broadcastGroups = broadcastGroups.filter(g => g !== remoteJid); saveBcast();
+                await sock.sendMessage(remoteJid, { text: '❌ Ye group broadcast list se hata diya.' });
+                return;
+            }
+
             if (!groupInfo.admins.has(sender)) return;
             if (!botEnabled) return;
             if (cmd.startsWith('.')) return;
