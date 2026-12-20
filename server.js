@@ -11,11 +11,13 @@ let sock = null;
 let lastQR = null;
 let isConnected = false;
 let lastDisconnectReason = '';
+let isRestarting = false;
 
 async function startBot(number, fresh = false) {
   if (sock) { try { sock.end(); } catch(e){} sock = null; }
   lastQR = null;
   isConnected = false;
+  isRestarting = false;
   const authPath = path.join(__dirname, 'auth_' + number);
   if (fresh && fs.existsSync(authPath)) {
     fs.rmSync(authPath, { recursive: true, force: true });
@@ -35,21 +37,29 @@ async function startBot(number, fresh = false) {
       isConnected = false;
       lastDisconnectReason = lastDisconnect?.error?.message || 'Unknown';
       console.log('Closed Reason:', lastDisconnectReason);
+      if ((lastDisconnectReason.includes('restart required') || lastDisconnectReason.includes('Stream Errored')) && !isRestarting) {
+        isRestarting = true;
+        console.log('Restarting for pairing...');
+        setTimeout(() => startBot(number, false), 3000);
+      }
     } else if (connection === 'open') {
       isConnected = true;
       lastQR = null;
-      console.log('CONNECTED!');
+      isRestarting = false;
+      console.log('CONNECTED! Bot Online ✅');
     }
   });
   sock.ev.on('messages.upsert', async ({ messages }) => {
     try {
       const msg = messages[0];
+      console.log('Message Aya:', msg.key.remoteJid, msg.message?.conversation);
       if (!msg.message || msg.key.fromMe) return;
       const from = msg.key.remoteJid;
       const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
       if (!text) return;
       await sock.sendMessage(from, { text: 'Hello! Bot online hai ✅ Tumne likha: ' + text });
-    } catch(e) {}
+      console.log('Reply bhej diya');
+    } catch(e) { console.log('Reply Error:', e.message); }
   });
   return sock;
 }
