@@ -4,13 +4,13 @@ const { Boom } = require('@hapi/boom');
 const pino = require('pino');
 const fs = require('fs');
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8080;
 app.use(express.json());
 app.use(express.static('public'));
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const activeSockets = new Map();
-const archivedChats = new Set(); // Archive wali chats
+const archivedChats = new Set();
 
 function getBcastFile(sessionId){ return `sessions/${sessionId}/bcast.json`; }
 function loadBcast(sessionId){
@@ -27,17 +27,11 @@ async function startBot(sessionId) {
   const sock = makeWASocket({ auth: state, logger: pino({level:'silent'}), markOnlineOnConnect:false, syncFullHistory:false, browser:['Chrome','Chrome','110.0.0.0'], getMessage: async()=>undefined });
   sock.ev.on('creds.update', saveCreds);
 
-  // --- ARCHIVE CHECK ---
+  // ARCHIVE CHECK
   sock.ev.on('chats.update', (updates) => {
     for (const chat of updates) {
-      if (chat.archived === true) {
-        archivedChats.add(chat.id);
-        console.log(`📁 Archive ho gaya, React band: ${chat.id}`);
-      }
-      if (chat.archived === false) {
-        archivedChats.delete(chat.id);
-        console.log(`📂 Unarchive ho gaya, React ON: ${chat.id}`);
-      }
+      if (chat.archived === true) archivedChats.add(chat.id);
+      if (chat.archived === false) archivedChats.delete(chat.id);
     }
   });
 
@@ -71,7 +65,7 @@ async function startBot(sessionId) {
     const sender = msg.key.participant || msg.key.participantAlt || remoteJid;
     let broadcastGroups = loadBcast(sessionId);
 
-    // ===== PERSONAL - BROADCAST =====
+    // PERSONAL - BROADCAST
     if(remoteJid.endsWith('@s.whatsapp.net')){
       if(isFromMe) return;
       if(cmd==='.bcastlist'){
@@ -94,16 +88,14 @@ async function startBot(sessionId) {
       return;
     }
 
-    // ===== GROUP =====
+    // GROUP
     if(!remoteJid?.endsWith('@g.us')) return;
     if(alreadyReacted.has(msg.key.id)) return;
     try{
       const groupInfo = await getGroupInfo(remoteJid);
-
-      // BROADCAST - NO ADMIN ZAROORI NAHI
+      // BROADCAST - NO ADMIN
       if(cmd==='.addbcast'){ if(!broadcastGroups.includes(remoteJid)){ broadcastGroups.push(remoteJid); saveBcast(sessionId, broadcastGroups); } await sock.sendMessage(remoteJid,{text:'✅ Ye group broadcast list me add ho gaya.'}); return; }
       if(cmd==='.delbcast'){ broadcastGroups = broadcastGroups.filter(g=>g!==remoteJid); saveBcast(sessionId, broadcastGroups); await sock.sendMessage(remoteJid,{text:'❌ Ye group broadcast list se hata diya.'}); return; }
-
       // BAAKI SAB - ADMIN ONLY
       if(isFromMe) return;
       if(!groupInfo.admins.has(sender)) return;
@@ -113,25 +105,18 @@ async function startBot(sessionId) {
       if(!botEnabled) return;
       if(cmd.startsWith('.')) return;
       if(groupInfo.memberCount <= 10) return;
-
-      // ARCHIVE ME REACT NAHI JAYE GA - SIRF BAHAR WALI CHAT ME JAYE GA
-      if(archivedChats.has(remoteJid)){
-        console.log(`⏭️ Archive chat hai, React skip: ${groupInfo.name}`);
-        return;
-      }
-
+      // ARCHIVE ME REACT NAHI
+      if(archivedChats.has(remoteJid)){ return; }
       alreadyReacted.add(msg.key.id);
-      console.log(`📩 Admin TEXT, 45s baad react hoga: ${groupInfo.name}`);
       await delay(45000);
       await sock.sendMessage(remoteJid,{react:{text:'🚬', key: msg.key}});
-      console.log(`✅ Reacted 🚬`);
     }catch(e){ console.log(e.message); }
   });
   activeSockets.set(sessionId, sock);
   return sock;
 }
 
-// WEBSITE SE PAIRING CODE
+// PAIRING CODE
 app.post('/api/pair', async (req,res)=>{
   const { number } = req.body;
   if(!number || number.length < 10) return res.json({success:false, message:'Sahi number likho jese 923001234567'});
@@ -149,4 +134,4 @@ app.get('/api/status/:number', async (req,res)=>{
   res.json({connected: !!sock});
 });
 
-app.listen(PORT, ()=> console.log(`Server ON hai - Port ${PORT}`));
+app.listen(PORT, '0.0.0.0', ()=> console.log(`Server ON hai - Port ${PORT}`));
