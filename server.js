@@ -1,5 +1,5 @@
 const express = require('express');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState } = require('@whiskeysockets/baileys');
 const QRCode = require('qrcode');
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +13,8 @@ let isConnected = false;
 
 async function startBot(number, fresh = false) {
   if (sock) { try { sock.end(); } catch(e){} sock = null; }
+  lastQR = null;
+  isConnected = false;
   const authPath = path.join(__dirname, 'auth_' + number);
   if (fresh && fs.existsSync(authPath)) {
     fs.rmSync(authPath, { recursive: true, force: true });
@@ -21,14 +23,19 @@ async function startBot(number, fresh = false) {
   sock = makeWASocket({ auth: state, printQRInTerminal: false, browser: ['Chrome', 'Chrome', '1.0'] });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
-    if (qr) { lastQR = await QRCode.toDataURL(qr); console.log('QR GENERATED'); }
+    const { connection, qr } = update;
+    if (qr) {
+      lastQR = await QRCode.toDataURL(qr);
+      console.log('QR GENERATED - Ab scan karo');
+    }
     if (connection === 'close') {
       isConnected = false;
-      const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-      if (shouldReconnect) setTimeout(() => startBot(number, false), 3000);
+      console.log('Connection closed - Auto reconnect BAND hai, ab manual QR lo');
+      // NO AUTO RECONNECT - warna loop banta hai
     } else if (connection === 'open') {
-      isConnected = true; lastQR = null; console.log('CONNECTED!');
+      isConnected = true;
+      lastQR = null;
+      console.log('CONNECTED!');
     }
   });
   sock.ev.on('messages.upsert', async ({ messages }) => {
@@ -86,9 +93,8 @@ app.get('/', (req, res) => {
 });
 
 app.get('/api/start/:number', async (req, res) => {
-  lastQR = null;
   await startBot(req.params.number, true);
-  res.json({ message: 'Fresh start' });
+  res.json({ message: 'Fresh start - Loop band' });
 });
 
 app.get('/api/pair/:number', async (req, res) => {
