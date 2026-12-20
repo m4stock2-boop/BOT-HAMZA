@@ -1,5 +1,5 @@
 const express = require('express');
-const { default: makeWASocket, useMultiFileAuthState } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const QRCode = require('qrcode');
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +10,7 @@ app.use(express.json());
 let sock = null;
 let lastQR = null;
 let isConnected = false;
+let lastDisconnectReason = '';
 
 async function startBot(number, fresh = false) {
   if (sock) { try { sock.end(); } catch(e){} sock = null; }
@@ -20,17 +21,20 @@ async function startBot(number, fresh = false) {
     fs.rmSync(authPath, { recursive: true, force: true });
   }
   const { state, saveCreds } = await useMultiFileAuthState(authPath);
-  sock = makeWASocket({ auth: state, printQRInTerminal: false, browser: ['Chrome', 'Chrome', '1.0'] });
+  const { version } = await fetchLatestBaileysVersion();
+  console.log('Using WA Version:', version);
+  sock = makeWASocket({ version, auth: state, printQRInTerminal: false, browser: ['Chrome', 'Chrome', '1.0'], syncFullHistory: false, markOnlineOnConnect: false });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async (update) => {
-    const { connection, qr } = update;
+    const { connection, qr, lastDisconnect } = update;
     if (qr) {
       lastQR = await QRCode.toDataURL(qr);
-      console.log('QR GENERATED - Ab scan karo');
+      console.log('QR GENERATED');
     }
     if (connection === 'close') {
       isConnected = false;
-      console.log('Connection closed - Auto reconnect BAND hai');
+      lastDisconnectReason = lastDisconnect?.error?.message || 'Unknown';
+      console.log('Closed Reason:', lastDisconnectReason);
     } else if (connection === 'open') {
       isConnected = true;
       lastQR = null;
@@ -99,11 +103,11 @@ app.get('/api/start/:number', async (req, res) => {
 app.get('/api/pair/:number', async (req, res) => {
   try {
     if (!sock) await startBot(req.params.number, false);
-    await new Promise(r => setTimeout(r, 8000));
+    await new Promise(r => setTimeout(r, 5000));
     if (isConnected) return res.json({ message: 'Pehle se Connected hai!' });
     const code = await sock.requestPairingCode(req.params.number);
     res.json({ code });
-  } catch(e) { res.json({ message: 'Connection Closed - Dobara Try karo' }); }
+  } catch(e) { res.json({ message: 'Connection Closed - Dobara Try karo | ' + lastDisconnectReason }); }
 });
 
 app.get('/api/qr/:number', (req, res) => { res.json({ qr: lastQR }); });
