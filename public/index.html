@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bot Connect</title>
+<style>body{font-family:sans-serif;text-align:center;padding:30px;background:#f0f2f5}input{padding:12px;width:80%;font-size:16px;border-radius:8px;border:1px solid #ccc}button{padding:12px 20px;background:#25D366;color:white;border:none;border-radius:8px;font-size:16px;margin-top:10px}h1{color:#075E54;letter-spacing:3px}</style>
+</head><body>
+<h2>🤖 WhatsApp Bot Connect Karo</h2>
+<p>Apna number likho bina + ke<br>Example: 923001234567</p>
+<input id="num" placeholder="923001234567" /><br>
+<button onclick="getCode()">Pairing Code Lo</button>
+<h1 id="code"></h1><p id="msg"></p>
+<script>
+async function getCode(){
+  const number = document.getElementById('num').value;
+  document.getElementById('msg').innerText = 'Code ban raha hai...';
+  const res = await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number})});
+  const data = await res.json();
+  if(data.success){ document.getElementById('code').innerText = data.code; document.getElementById('msg').innerText = 'WhatsApp > Linked Devices > Link with phone number me ye code dalo'; }
+  else{ document.getElementById('msg').innerText = data.message; }
+}
+</script></body></html>
