@@ -30,8 +30,7 @@ async function startBot(number, fresh = false) {
     }
     if (connection === 'close') {
       isConnected = false;
-      console.log('Connection closed - Auto reconnect BAND hai, ab manual QR lo');
-      // NO AUTO RECONNECT - warna loop banta hai
+      console.log('Connection closed - Auto reconnect BAND hai');
     } else if (connection === 'open') {
       isConnected = true;
       lastQR = null;
@@ -94,7 +93,7 @@ app.get('/', (req, res) => {
 
 app.get('/api/start/:number', async (req, res) => {
   await startBot(req.params.number, true);
-  res.json({ message: 'Fresh start - Loop band' });
+  res.json({ message: 'Fresh start' });
 });
 
 app.get('/api/pair/:number', async (req, res) => {
