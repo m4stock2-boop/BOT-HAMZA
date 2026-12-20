@@ -37,7 +37,6 @@ async function startBot(number) {
 
     if (connection === 'close') {
       isConnected = false;
-      lastQR = null;
       const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
       console.log('Connection closed, reconnect:', shouldReconnect);
       if (shouldReconnect) {
@@ -95,13 +94,25 @@ app.get('/', (req, res) => {
     }
     async function getQR(){
       const n=document.getElementById('num').value;
-      document.getElementById('status').innerHTML='QR ban raha hai, 5 sec wait karo...';
+      document.getElementById('qrImg').style.display='none';
+      document.getElementById('status').innerHTML='QR ban raha hai, 10 sec wait karo...';
       await fetch('/api/start/'+n);
-      setTimeout(async()=>{
+      let tries = 0;
+      let timer = setInterval(async()=>{
+        tries++;
         const r=await fetch('/api/qr/'+n); const d=await r.json();
-        if(d.qr){ document.getElementById('qrImg').src=d.qr; document.getElementById('qrImg').style.display='block'; document.getElementById('status').innerHTML='Ab is QR ko WhatsApp se scan karo'; }
-        else document.getElementById('status').innerHTML='QR nahi bana, dobara QR button dabao';
-      },5000);
+        if(d.qr){
+          document.getElementById('qrImg').src=d.qr;
+          document.getElementById('qrImg').style.display='block';
+          document.getElementById('status').innerHTML='Ab is QR ko WhatsApp se scan karo';
+          clearInterval(timer);
+        } else if(tries > 6){
+          document.getElementById('status').innerHTML='QR nahi bana, dobara QR button dabao';
+          clearInterval(timer);
+        } else {
+          document.getElementById('status').innerHTML='QR ban raha hai... '+tries+' / 6';
+        }
+      },3000);
     }
     setInterval(async()=>{
       const n=document.getElementById('num').value;
@@ -115,9 +126,9 @@ app.get('/', (req, res) => {
 app.get('/api/start/:number', async (req, res) => {
   const number = req.params.number;
   currentNumber = number;
-  if (!sock || !isConnected) {
-    await startBot(number);
-  }
+  lastQR = null;
+  if (sock) { try { sock.end(); } catch(e){} sock = null; }
+  await startBot(number);
   res.json({ message: 'Bot start ho raha hai' });
 });
 
