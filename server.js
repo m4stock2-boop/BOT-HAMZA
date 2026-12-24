@@ -133,4 +133,12 @@ app.get('/api/reset/:number', (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Server running on ' + PORT));
+app.listen(PORT, () => {
+  console.log('Server running on ' + PORT);
+  const files = fs.readdirSync(__dirname).filter(f => f.startsWith('auth_'));
+  if (files.length > 0) {
+    const num = files[0].replace('auth_', '');
+    console.log('Auto starting bot for', num);
+    startBot(num, false);
+  }
+});
