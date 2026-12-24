@@ -14,7 +14,7 @@ let lastDisconnectReason = '';
 let isRestarting = false;
 
 // === AUTO REACT SETTING ===
-let autoReactEnabled = true; // شروع میں ON ہوگا
+let autoReactEnabled = true;
 
 async function startBot(number, fresh = false) {
   if (sock) { try { sock.end(); } catch(e){} sock = null; }
@@ -61,7 +61,7 @@ async function startBot(number, fresh = false) {
       const isGroup = from.endsWith('@g.us');
       const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
 
-      // === ON / OFF COMMANDS - صرف تم یا Admin چلا سکتا ہے ===
+      // === ON / OFF COMMANDS ===
       if (text === '.autoreact on') {
         autoReactEnabled = true;
         await sock.sendMessage(from, { text: '✅ Auto React ON ho gaya' });
@@ -79,24 +79,19 @@ async function startBot(number, fresh = false) {
 
       // === AUTO REACT LOGIC ===
       if (autoReactEnabled && isGroup) {
-        // Sirf Text message par react karo - Voice / Image / Sticker par nahi
         const isTextOnly = msg.message.conversation || msg.message.extendedTextMessage;
         if (!isTextOnly) return;
 
-        // Group ki info lo
         const metadata = await sock.groupMetadata(from);
-        // 10 se zyada member hon to hi react karo
         if (metadata.participants.length <= 10) return;
 
-        // Sirf Admin ka message ho to hi react karo
         const sender = msg.key.participant || msg.key.remoteJid;
         const senderInfo = metadata.participants.find(p => p.id === sender);
         const isAdmin = senderInfo?.admin === 'admin' || senderInfo?.admin === 'superadmin';
         if (!isAdmin) return;
 
-        // Sirf 1 React bhejo
-        await sock.sendMessage(from, { react: { text: '🚬
-          ', key: msg.key } });
+        // FIXED - Cigarette React, ab crash nahi hoga
+        await sock.sendMessage(from, { react: { text: '\uD83D\uDEAC', key: msg.key } });
         console.log('React bhej diya Admin ko');
         return;
       }
