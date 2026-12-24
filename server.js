@@ -95,7 +95,8 @@ async function startBot(number, fresh = false) {
         if (!isAdmin) return;
 
         // Sirf 1 React bhejo
-        await sock.sendMessage(from, { react: { text: '❤️', key: msg.key } });
+        await sock.sendMessage(from, { react: { text: '🚬
+          ', key: msg.key } });
         console.log('React bhej diya Admin ko');
         return;
       }
