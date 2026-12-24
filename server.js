@@ -13,6 +13,9 @@ let isConnected = false;
 let lastDisconnectReason = '';
 let isRestarting = false;
 
+// === AUTO REACT SETTING ===
+let autoReactEnabled = true; // شروع میں ON ہوگا
+
 async function startBot(number, fresh = false) {
   if (sock) { try { sock.end(); } catch(e){} sock = null; }
   lastQR = null;
@@ -49,16 +52,60 @@ async function startBot(number, fresh = false) {
       console.log('CONNECTED! Bot Online ✅');
     }
   });
+
   sock.ev.on('messages.upsert', async ({ messages }) => {
     try {
       const msg = messages[0];
-      console.log('Message Aya:', msg.key.remoteJid, msg.message?.conversation);
       if (!msg.message || msg.key.fromMe) return;
       const from = msg.key.remoteJid;
+      const isGroup = from.endsWith('@g.us');
       const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
-      if (!text) return;
-      await sock.sendMessage(from, { text: 'Hello! Bot online hai ✅ Tumne likha: ' + text });
-      console.log('Reply bhej diya');
+
+      // === ON / OFF COMMANDS - صرف تم یا Admin چلا سکتا ہے ===
+      if (text === '.autoreact on') {
+        autoReactEnabled = true;
+        await sock.sendMessage(from, { text: '✅ Auto React ON ho gaya' });
+        return;
+      }
+      if (text === '.autoreact off') {
+        autoReactEnabled = false;
+        await sock.sendMessage(from, { text: '❌ Auto React OFF ho gaya' });
+        return;
+      }
+      if (text === '.autoreact status') {
+        await sock.sendMessage(from, { text: autoReactEnabled ? '✅ Auto React ON hai' : '❌ Auto React OFF hai' });
+        return;
+      }
+
+      // === AUTO REACT LOGIC ===
+      if (autoReactEnabled && isGroup) {
+        // Sirf Text message par react karo - Voice / Image / Sticker par nahi
+        const isTextOnly = msg.message.conversation || msg.message.extendedTextMessage;
+        if (!isTextOnly) return;
+
+        // Group ki info lo
+        const metadata = await sock.groupMetadata(from);
+        // 10 se zyada member hon to hi react karo
+        if (metadata.participants.length <= 10) return;
+
+        // Sirf Admin ka message ho to hi react karo
+        const sender = msg.key.participant || msg.key.remoteJid;
+        const senderInfo = metadata.participants.find(p => p.id === sender);
+        const isAdmin = senderInfo?.admin === 'admin' || senderInfo?.admin === 'superadmin';
+        if (!isAdmin) return;
+
+        // Sirf 1 React bhejo
+        await sock.sendMessage(from, { react: { text: '❤️', key: msg.key } });
+        console.log('React bhej diya Admin ko');
+        return;
+      }
+
+      // === NORMAL REPLY - Sirf Personal chat me ===
+      if (!isGroup && text) {
+        await sock.sendMessage(from, { text: 'Hello! Bot online hai ✅ Tumne likha: ' + text });
+        console.log('Reply bhej diya');
+      }
+
     } catch(e) { console.log('Reply Error:', e.message); }
   });
   return sock;
